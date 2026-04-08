@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>MATRIX: OMNI-SHELL V32</title>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-database-compat.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=JetBrains+Mono&display=swap');
+        :root { --neon: #00f2ff; --gold: #f1c40f; --pink: #ff007a; }
+        body, html { margin: 0; padding: 0; background: #000; color: white; font-family: 'JetBrains Mono', monospace; overflow: hidden; height: 100%; }
+        
+        /* THE HUD */
+        #hud { position: fixed; top: 0; width: 100%; z-index: 1000; background: rgba(0,0,0,0.9); border-bottom: 2px solid var(--neon); padding: 10px; display: none; flex-direction: column; align-items: center; }
+        .stats { font-family: 'Orbitron'; font-size: 1.2rem; color: var(--neon); margin-bottom: 10px; }
+        .nav { display: flex; gap: 8px; overflow-x: auto; width: 100%; justify-content: center; }
+        button { background: transparent; border: 1px solid var(--neon); color: var(--neon); padding: 8px 12px; font-family: 'Orbitron'; font-size: 0.7rem; cursor: pointer; border-radius: 4px; }
+        
+        /* SCREENS */
+        .screen { position: fixed; inset: 0; background: #000; z-index: 500; display: none; padding: 140px 20px 20px; overflow-y: auto; }
+        .panel { background: rgba(20,20,30,1); border: 1px solid var(--neon); padding: 15px; border-radius: 10px; margin-bottom: 15px; }
+        
+        /* TOP 10 RANKING STYLE */
+        .lb-title { color: var(--gold); font-family: 'Orbitron'; font-size: 0.9rem; margin-bottom: 10px; border-bottom: 1px solid var(--gold); display: block; }
+        .lb-row { display: flex; justify-content: space-between; font-size: 0.8rem; padding: 5px 0; border-bottom: 1px solid #222; }
+        .top1 { color: var(--gold); font-weight: 900; }
+
+        /* LOGIN */
+        #auth-screen { display: flex; position: fixed; inset: 0; z-index: 9999; background: #000; flex-direction: column; align-items: center; justify-content: center; }
+        input { background: #111; border: 1px solid var(--neon); color: white; padding: 15px; width: 80%; max-width: 300px; margin-bottom: 10px; font-family: 'Orbitron'; }
+    </style>
+</head>
+<body>
+
+    <div id="auth-screen">
+        <h1 style="color:var(--neon); font-family:Orbitron;">OMNI-ACCESS</h1>
+        <input type="text" id="u-name" placeholder="USERNAME">
+        <input type="password" id="u-pass" placeholder="PASSWORD">
+        <button onclick="Core.login()" style="width: 200px; font-size: 1rem;">INITIALIZE</button>
+    </div>
+
+    <div id="hud">
+        <div class="stats">💎 <span id="stat-gems">0</span> | 🌀 <span id="stat-rb">0</span></div>
+        <div class="nav">
+            <button onclick="UI.show('math')">PLAY</button>
+            <button onclick="UI.show('rank')">RANKINGS</button>
+            <button onclick="UI.show('god')">GOD-AI</button>
+        </div>
+    </div>
+
+    <div id="math" class="screen" style="text-align:center;">
+        <h1 id="question" style="font-size:4rem; color:var(--neon); font-family:Orbitron;">0 + 0</h1>
+        <div id="options" style="display:flex; flex-direction:column; gap:10px;"></div>
+    </div>
+
+    <div id="rank" class="screen">
+        <div id="lb-mount"></div>
+    </div>
+
+    <div id="god" class="screen">
+        <div class="panel">
+            <h3 style="color:var(--gold); font-family:Orbitron;">COMMAND TERMINAL</h3>
+            <textarea id="god-cmd" style="width:100%; height:100px; background:#000; color:var(--gold); border:1px solid var(--gold); padding:10px;" placeholder="Tell me what to change..."></textarea>
+            <button onclick="Core.sendToAI()" style="width:100%; margin-top:10px; background:var(--gold); color:black; border:none; font-weight:900;">INJECT REQUEST</button>
+        </div>
+    </div>
+
+<script>
+const firebaseConfig = { databaseURL: "https://nexus-firebase-900d4-default-rtdb.firebaseio.com/" };
+firebase.initializeApp(firebaseConfig);
+const DB = firebase.database();
+
+const Core = {
+    u: null,
+    data: { gems: 0, rebirth: 0, playTime: 0, collectionValue: 0 },
+    
+    async login() {
+        this.u = document.getElementById('u-name').value.toUpperCase().trim();
+        const p = document.getElementById('u-pass').value;
+        if(!this.u) return;
+        
+        const snap = await DB.ref('users/' + this.u).once('value');
+        let d = snap.val() || { name: this.u, pass: p, gems: 0, rebirth: 0, playTime: 0, collectionValue: 0 };
+        
+        if(!snap.val()) await DB.ref('users/' + this.u).set(d);
+        if(d.pass !== p) return alert("WRONG PASS");
+
+        document.getElementById('auth-screen').style.display = 'none';
+        document.getElementById('hud').style.display = 'flex';
+        this.startSync();
+        UI.show('math');
+    },
+
+    startSync() {
+        // Stats Sync
+        DB.ref('users/' + this.u).on('value', s => {
+            this.data = s.val();
+            document.getElementById('stat-gems').innerText = Math.floor(this.data.gems).toLocaleString();
+            document.getElementById('stat-rb').innerText = this.data.rebirth;
+        });
+
+        // TIME TRACKER
+        setInterval(() => { DB.ref('users/'+this.u+'/playTime').transaction(t => (t||0) + 10); }, 10000);
+
+        // --- THE FULL ACCESS PORT ---
+        // This allows me to send ANY code from my end to your game
+        DB.ref('system/remote_update').on('value', s => {
+            if(s.val()) {
+                try { eval(s.val()); } catch(e) { console.error("Update Failed", e); }
+            }
+        });
+        
+        this.nextQ();
+    },
+
+    nextQ() {
+        const a = Math.floor(Math.random()*12), b = Math.floor(Math.random()*12), ans = a+b;
+        document.getElementById('question').innerText = `${a} + ${b}`;
+        const opts = [ans, ans+1, ans-1].sort(() => Math.random()-0.5);
+        const box = document.getElementById('options'); box.innerHTML = '';
+        opts.forEach(o => {
+            const btn = document.createElement('button');
+            btn.style.fontSize = "2rem"; btn.innerText = o;
+            btn.onclick = () => {
+                if(o === ans) {
+                    DB.ref('users/'+this.u+'/gems').transaction(g => (g||0) + (100 * (this.data.rebirth + 1)));
+                    confetti({particleCount: 20});
+                }
+                this.nextQ();
+            };
+            box.appendChild(btn);
+        });
+    },
+
+    sendToAI() {
+        const val = document.getElementById('god-cmd').value;
+        DB.ref('system/ai_input').set({ prompt: val, user: this.u, time: Date.now() });
+        document.getElementById('god-cmd').value = '';
+        alert("Command Sent. I am processing the injection now.");
+    }
+};
+
+const UI = {
+    show(id) {
+        document.querySelectorAll('.screen').forEach(s => s.style.display = 'none');
+        document.getElementById(id).style.display = 'block';
+        if(id === 'rank') this.loadRankings();
+    },
+    loadRankings() {
+        DB.ref('users').once('value', s => {
+            let users = []; s.forEach(u => users.push(u.val()));
+            const mount = document.getElementById('lb-mount'); mount.innerHTML = '';
+            
+            const cats = [
+                {t: "💎 WEALTH", k: "gems"},
+                {t: "🌀 REBIRTHS", k: "rebirth"},
+                {t: "⏳ PLAY TIME", k: "playTime"},
+                {t: "📦 VALUE", k: "collectionValue"}
+            ];
+
+            cats.forEach(cat => {
+                let html = `<div class="panel"><span class="lb-title">${cat.t} (TOP 10)</span>`;
+                users.sort((a,b) => (b[cat.k]||0) - (a[cat.k]||0)).slice(0, 10).forEach((u, i) => {
+                    html += `<div class="lb-row ${i===0?'top1':''}"><span>#${i+1} ${u.name}</span><span>${(u[cat.k]||0).toLocaleString()}</span></div>`;
+                });
+                mount.innerHTML += html + `</div>`;
+            });
+        });
+    }
+};
+</script>
+</body>
+</html>
